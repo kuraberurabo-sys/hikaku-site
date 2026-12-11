@@ -17,9 +17,7 @@
     "米袋",
     "米びつ",
     "定期",
-    "×",
     "セット",
-    "2袋",
     "3袋",
     "パックご飯",
     "レトルト",
@@ -38,9 +36,9 @@
     ]
   ],
   "products": [
-    {"name": "白米 5kg", "amount": 5, "limit": 3, "keyword": "米 5kg 白米", "min_price": 2000, "must": [["5KG", "5キロ"], ["米"]], "single_size": true},
-    {"name": "白米 10kg", "amount": 10, "limit": 3, "keyword": "米 10kg 白米", "min_price": 3600, "must": [["10KG", "10キロ"], ["米"]], "single_size": true},
-    {"name": "白米 20kg", "amount": 20, "limit": 3, "keyword": "米 20kg 白米", "min_price": 6000, "must": [["20KG", "20キロ"], ["米"]], "single_size": true},
-    {"name": "白米 30kg", "amount": 30, "limit": 3, "keyword": "米 30kg 白米", "min_price": 9000, "must": [["30KG", "30キロ"], ["米"]], "single_size": true}
+    {"name": "白米 5kg", "amount": 5, "limit": 3, "keyword": "米 5kg 白米", "min_price": 2000, "must": [["5KG", "5キロ"], ["米"]], "exclude": ["5KG×2", "5KGX2", "5KG*2", "×", "2袋"], "single_size": true},
+    {"name": "白米 10kg", "amount": 10, "limit": 3, "keyword": "米 10kg 白米", "min_price": 3600, "must": [["10KG", "10キロ"], ["米"], ["5KG×2", "5KGX2", "5KG*2"]], "single_size": true, "max_sizes": 2, "exclude": ["×3", "×4", "3袋", "4袋"]},
+    {"name": "白米 20kg", "amount": 20, "limit": 3, "keyword": "米 20kg 白米", "min_price": 6000, "must": [["20KG", "20キロ"], ["米"]], "single_size": true, "exclude": ["×", "2袋"]},
+    {"name": "白米 30kg", "amount": 30, "limit": 3, "keyword": "米 30kg 白米", "min_price": 9000, "must": [["30KG", "30キロ"], ["米"]], "single_size": true, "exclude": ["×", "2袋"]}
   ]
 }

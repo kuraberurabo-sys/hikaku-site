@@ -60,7 +60,6 @@
     {"name": "GeForce RTX 5060 Ti 8GB", "score": 21854, "keyword": "RTX 5060 Ti 8GB", "min_price": 40000, "must": [["RTX5060TI"], ["8GB", "8G"]]},
     {"name": "GeForce RTX 5060", "score": 20620, "keyword": "RTX 5060", "min_price": 32000, "must": [["RTX5060"]], "exclude": ["RTX5060TI"], "ng_keyword": "Ti"},
     {"name": "GeForce RTX 5050", "score": 16751, "keyword": "RTX 5050", "min_price": 27000, "must": [["RTX5050"]]},
-    {"name": "GeForce RTX 4070 SUPER", "score": 29939, "keyword": "RTX 4070 SUPER", "min_price": 55000, "must": [["RTX4070SUPER"]], "exclude": ["RTX4070TI"], "max_price": 160000},
     {"name": "GeForce RTX 4060 Ti", "score": 22594, "keyword": "RTX 4060 Ti", "min_price": 36000, "must": [["RTX4060TI"]]},
     {"name": "GeForce RTX 4060", "score": 19484, "keyword": "RTX 4060", "min_price": 28000, "must": [["RTX4060"]], "exclude": ["RTX4060TI"], "ng_keyword": "Ti"},
     {"name": "GeForce RTX 3060 12GB", "score": 16701, "keyword": "RTX 3060 12GB", "min_price": 24000, "must": [["RTX3060"], ["12GB", "12G"]], "exclude": ["RTX3060TI"]},
@@ -71,10 +70,7 @@
     {"name": "Radeon RX 9060 XT 8GB", "score": 19684, "keyword": "RX 9060 XT 8GB", "min_price": 30000, "must": [["RX9060XT"], ["8GB", "8G"]]},
     {"name": "Radeon RX 7800 XT", "score": 24466, "keyword": "RX 7800 XT", "min_price": 45000, "must": [["RX7800XT"]]},
     {"name": "Radeon RX 7700 XT", "score": 22769, "keyword": "RX 7700 XT", "min_price": 38000, "must": [["RX7700XT"]]},
-    {"name": "Radeon RX 7600 XT", "score": 17354, "keyword": "RX 7600 XT", "min_price": 30000, "must": [["RX7600XT"]]},
     {"name": "Radeon RX 7600", "score": 16439, "keyword": "Radeon RX 7600", "min_price": 24000, "must": [["RX7600"]], "exclude": ["RX7600XT"], "ng_keyword": "XT"},
-    {"name": "Intel Arc B580", "score": 16089, "keyword": "Intel Arc B580", "min_price": 24000, "must": [["B580"], ["ARC"]]},
-    {"name": "Intel Arc B570", "score": 14121, "keyword": "Intel Arc B570", "min_price": 21000, "must": [["B570"], ["ARC"]]},
     {"name": "Intel Arc A750", "score": 12655, "keyword": "Intel Arc A750", "min_price": 18000, "must": [["A750"], ["ARC"]]}
   ]
 }
