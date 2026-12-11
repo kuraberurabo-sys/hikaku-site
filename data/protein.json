@@ -36,6 +36,10 @@
     {"name": "グロング ホエイプロテイン100 3kg", "amount": 3000, "keyword": "グロング ホエイプロテイン100 3kg", "min_price": 5000, "must": [["グロング", "GRONG"], ["ホエイ"], ["3KG", "3000G"]], "max_price": 15000},
     {"name": "エクスプロージョン ホエイプロテイン 3kg", "amount": 3000, "keyword": "エクスプロージョン ホエイプロテイン 3kg", "min_price": 5000, "must": [["エクスプロージョン", "X-PLOSION"], ["3KG", "3000G"]], "max_price": 15000},
     {"name": "VALX ホエイプロテイン 1kg", "amount": 1000, "keyword": "VALX ホエイプロテイン 1kg", "min_price": 2500, "must": [["VALX", "バルクス"], ["ホエイ"], ["1KG", "1000G"]], "exclude": ["500G"], "max_price": 8000},
-    {"name": "REYS ホエイプロテイン 1kg", "amount": 1000, "keyword": "REYS ホエイプロテイン 1kg", "min_price": 2000, "must": [["REYS", "レイズ"], ["ホエイ"], ["1KG", "1000G"]], "exclude": ["500G"], "max_price": 8000}
+    {"name": "REYS ホエイプロテイン 1kg", "amount": 1000, "keyword": "REYS ホエイプロテイン 1kg", "min_price": 2000, "must": [["REYS", "レイズ"], ["ホエイ"], ["1KG", "1000G"]], "exclude": ["500G"], "max_price": 8000},
+    {"name": "ザバス ホエイプロテイン100 2200g", "amount": 2200, "keyword": "ザバス ホエイプロテイン100 2200g", "min_price": 8000, "must": [["ザバス", "SAVAS"], ["ホエイ"], ["2200G", "2.2KG"]], "exclude": ["980G", "1800G", "800G"], "max_price": 20000},
+    {"name": "ビーレジェンド ホエイプロテイン 900g", "amount": 900, "keyword": "ビーレジェンド ホエイプロテイン 900g", "min_price": 4000, "must": [["ビーレジェンド", "BE LEGEND", "BELEGEND"], ["ホエイ"], ["900G"]], "exclude": ["ソイ", "選べる2", "1KG"], "max_price": 10000},
+    {"name": "ゴールドスタンダード 100%ホエイ 2.27kg", "amount": 2270, "keyword": "ゴールドスタンダード ホエイ 2.27kg", "min_price": 9000, "must": [["ゴールドスタンダード", "GOLD STANDARD"], ["2.27KG", "5LB"]], "exclude": ["907G", "2LB", "4.54KG", "10LB"], "max_price": 25000},
+    {"name": "マイプロテイン Impact ホエイ 1kg", "amount": 1000, "keyword": "マイプロテイン Impact ホエイ 1kg", "min_price": 4000, "must": [["マイプロテイン", "MYPROTEIN"], ["IMPACT", "インパクト"], ["1KG"]], "exclude": ["WPI", "アイソレート", "ゲイナー", "2.5KG", "250G", "500G"], "max_price": 10000}
   ]
 }
