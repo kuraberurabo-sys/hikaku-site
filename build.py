@@ -18,6 +18,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -41,24 +42,35 @@ CREDIT = (
     '<!-- Rakuten Web Services Attribution Snippet TO HERE -->'
 )
 
-NAV = [("", "トップ"), ("pc/", "PCパーツ"), ("gadget/", "ガジェット"), ("tanka/", "日用品・食品"),
+NAV = [("", "トップ"), ("tanka/", "日用品・食品"), ("pc/", "PCパーツ"), ("gadget/", "ガジェット"),
        ("denki/", "電気代"), ("size/", "サイズ早見表"), ("tools/", "計算ツール"), ("about/", "このサイトについて")]
 
 # 楽天APIを使うセクション。(データファイル名, ページの種類) を並べる。
 # value: スコア÷価格のランキング / unit: 単価のランキング / cheapest: 区分ごとの最安
 SECTIONS = [
+    ("tanka/", "日用品・食品の単価比較", "内容量の違う商品を、同じ量あたりの実質価格で比べます。",
+     [("protein", "unit"), ("rice", "unit"), ("water", "unit"), ("paper", "unit"), ("tissue", "unit"), ("diaper", "unit"), ("petfood", "unit"), ("copypaper", "unit"), ("dishtab", "unit"), ("wipes", "unit"), ("kandenchi", "unit"), ("kairo", "unit"), ("regiroll", "unit"), ("danboru", "unit"), ("tansan", "unit"), ("opptape", "unit"), ("stretchfilm", "unit")]),
     ("pc/", "PCパーツの価格比較", "グラフィックボード、CPU、SSD、メモリなどを、楽天市場の実質価格で比べます。",
      [("gpu", "value"), ("cpu", "value"), ("ssd", "unit"), ("memory", "unit"), ("hdd", "unit"), ("psu", "unit"), ("monitor", "cheapest")]),
     ("gadget/", "ガジェットの価格比較", "microSDカード、USBメモリ、モバイルバッテリー、リン酸鉄バッテリーを、楽天市場の実質価格で比べます。",
      [("sdcard", "unit"), ("usbmemory", "unit"), ("battery", "unit"), ("lifepo4", "unit")]),
-    ("tanka/", "日用品・食品の単価比較", "内容量の違う商品を、同じ量あたりの実質価格で比べます。",
-     [("protein", "unit"), ("rice", "unit"), ("water", "unit"), ("paper", "unit"), ("tissue", "unit"), ("diaper", "unit"), ("petfood", "unit"), ("copypaper", "unit"), ("dishtab", "unit"), ("wipes", "unit"), ("kandenchi", "unit"), ("kairo", "unit"), ("regiroll", "unit"), ("danboru", "unit"), ("tansan", "unit"), ("opptape", "unit"), ("stretchfilm", "unit")]),
 ]
 
 stats = {"ok": 0, "fail": 0}
 _last_request = 0.0
 PAGES = []
 STATUS = []
+TILES = {}  # トップと分野ページに並べる品目。{ページのパス: tile() の引数}
+
+# 品名検索で、ページの題名や区分名に出てこない呼び方を拾うための言葉
+SEARCH_WORDS = {
+    "protein": "ぷろていん WPC SAVAS", "rice": "こめ 米 白米", "water": "みず ミネラルウォーター 天然水", "paper": "といれっとぺーぱー トイペ",
+    "tissue": "てぃっしゅ", "diaper": "おむつ オムツ ベビー 赤ちゃん", "petfood": "犬 猫 いぬ ねこ ペット", "copypaper": "プリンター 用紙 印刷",
+    "dishtab": "食洗機 しょくせんき 洗剤", "wipes": "お尻拭き ベビー 赤ちゃん ウェットティッシュ", "kandenchi": "かんでんち 電池", "kairo": "ホッカイロ",
+    "regiroll": "レシート レジ", "danboru": "段ボール 引越し 箱 梱包", "tansan": "たんさんすい 強炭酸", "opptape": "梱包 ガムテープ 透明テープ",
+    "stretchfilm": "梱包 ラップ", "gpu": "グラボ ビデオカード", "cpu": "プロセッサー", "ssd": "ストレージ", "memory": "RAM", "hdd": "ハードディスク ストレージ",
+    "psu": "電源", "monitor": "ディスプレイ 液晶", "sdcard": "SDカード マイクロSD", "usbmemory": "USBメモリー", "battery": "充電器 携帯", "lifepo4": "サブバッテリー",
+}
 
 
 def load(name):
@@ -278,6 +290,7 @@ FAVICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox
            "%3Crect width='64' height='64' rx='14' fill='%230b6e4f'/%3E"
            "%3Crect x='14' y='34' width='9' height='16' fill='%23fff'/%3E%3Crect x='27.5' y='24' width='9' height='26' fill='%23fff'/%3E"
            "%3Crect x='41' y='14' width='9' height='36' fill='%23fff'/%3E%3C/svg%3E")
+CSS_VERSION = zlib.crc32((ROOT / "assets" / "style.css").read_bytes())  # デザインを変えた日に、古いCSSのまま表示されるのを防ぐ
 MONTH = f"【{NOW.year}年{NOW.month}月】"
 UPDATE_FAQ = [
     ("価格はいつ更新されますか？", "1日1回、楽天市場の商品検索から自動で取得し直しています。ページに表示している時刻より後の値動きは反映されません。"),
@@ -306,10 +319,11 @@ def json_ld(data):
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace("<", "\\u003c") + "</script>\n"
 
 
-def page(path, title, description, body, uses_api=False, parents=(), dated=False, extra_ld=()):
+def page(path, title, description, body, uses_api=False, parents=(), dated=False, extra_ld=(), heading=None):
     """path は dist からの相対ディレクトリ（"" がトップ）。parents はパンくずの親 [(path, 表示名), ...]。
 
     dated のページは、検索結果で新しさが伝わるよう title に年月を付ける。
+    heading は画面に出す見出しのHTML。省くと title をそのまま使う。
     """
     depth = len([p for p in path.split("/") if p])
     rel = "../" * depth
@@ -320,6 +334,7 @@ def page(path, title, description, body, uses_api=False, parents=(), dated=False
         head_extra += f'<meta name="google-site-verification" content="{esc(SITE["search_console_verification"])}">\n'
     notices = ""
     if uses_api:
+        notices += f'<p class="notice">{NOW.month}月{NOW.day}日 {NOW:%H:%M} 更新。ポイント分を引いた価格です。</p>\n'
         notices += '<p class="notice">本ページはアフィリエイト広告を利用しています。</p>\n'
         if not LIVE:
             head_extra += '<meta name="robots" content="noindex">\n'
@@ -329,7 +344,7 @@ def page(path, title, description, body, uses_api=False, parents=(), dated=False
     if path:
         trail = [("", "トップ"), *parents]
         crumbs = '<nav class="crumbs" aria-label="パンくずリスト">' + "".join(
-            f'<a href="{rel}{href}">{esc(label)}</a><span>›</span>' for href, label in trail) + f"<b>{esc(title)}</b></nav>"
+            f'<a href="{rel}{href}">{esc(label)}</a>' for href, label in trail) + "</nav>"
         head_extra += json_ld({
             "@context": "https://schema.org", "@type": "BreadcrumbList",
             "itemListElement": [{"@type": "ListItem", "position": i, "name": label, "item": SITE["base_url"] + href}
@@ -342,6 +357,7 @@ def page(path, title, description, body, uses_api=False, parents=(), dated=False
         body += share_links(url, title)
     current = path.split("/")[0] + "/" if path else ""
     nav = "".join(f'<a href="{rel}{href}"{" class=on" if href == current else ""}>{esc(label)}</a>' for href, label in NAV)
+    items_link = f'<a class="menu" href="{rel}#items">品目の一覧</a>'
     credit = f'<div class="credit">{CREDIT}</div>' if uses_api else ""
     document = f"""<!doctype html>
 <html lang="ja">
@@ -360,16 +376,16 @@ def page(path, title, description, body, uses_api=False, parents=(), dated=False
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#0b6e4f">
 <link rel="icon" href="{FAVICON}">
-{head_extra}<link rel="stylesheet" href="{rel}style.css">
+{head_extra}<link rel="stylesheet" href="{rel}style.css?v={CSS_VERSION}">
 </head>
 <body>
-<header><div class="bar"><a class="brand" href="{rel}"><img src="{FAVICON}" alt="" width="26" height="26">{esc(SITE["name"])}</a><nav>{nav}</nav></div></header>
+<header><div class="bar"><a class="brand" href="{rel or './'}">{esc(SITE["name"])}</a><nav aria-label="分野">{nav}</nav>{items_link}</div></header>
 <main>
 {crumbs}
-<h1>{esc(title)}</h1>
+<h1>{heading or esc(title)}</h1>
 {notices}{body}
 </main>
-<footer><div class="bar">{credit}<p>&copy; {NOW.year} {esc(SITE["name"])}　<a href="{rel}about/">このサイトについて</a></p></div></footer>
+<footer><div class="bar"><nav aria-label="分野">{nav}</nav>{credit}<p>&copy; {NOW.year} {esc(SITE["name"])}</p></div></footer>
 </body>
 </html>
 """
@@ -384,29 +400,18 @@ def table(headers, rows, left=(1,)):
 
     各セルに見出しを data-label で持たせ、スマホでは1行を1枚のカードとして表示する。
     """
-    ranked = headers[0] == "順位"
-
     def cell(tag, i, value):
-        classes = (["l"] if i in left else []) + (["rank"] if ranked and i == 0 else [])
         label = f' data-label="{esc(headers[i])}"' if tag == "td" else ""
-        if tag == "td" and ranked and i == 0:
-            value = f'<span class="badge r{value}">{value}</span>'
-        return f'<{tag}{" class=" + chr(34) + " ".join(classes) + chr(34) if classes else ""}{label}>{value}</{tag}>'
+        return f'<{tag}{" class=l" if i in left else ""}{label}>{value}</{tag}>'
 
     head = "".join(cell("th", i, esc(h)) for i, h in enumerate(headers))
     body = "".join("<tr>" + "".join(cell("td", i, v) for i, v in enumerate(row)) + "</tr>" for row in rows)
     return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
-def offer_link(offer, label, css=""):
-    return f'<a{" class=" + css if css else ""} href="{esc(offer["url"])}" rel="nofollow sponsored noopener" target="_blank">{label}</a>'
-
-
-def offer_cells(offer):
-    postage = ' <span class="tag">送料別</span>' if offer["postage_extra"] else ""
-    # 店名だけのリンクは押されにくいので、行ごとにボタンを置く
-    shop = f'<span class="shop">{esc(offer["shop"])}</span>{offer_link(offer, "楽天で見る", "btn")}'
-    return [yen(offer["price"]) + postage, f'{offer["points"]:,}pt', f'<strong>{yen(offer["effective"])}</strong>', shop]
+def offer_link(offer, label, css="", tabindex=None):
+    attrs = (f" class={css}" if css else "") + (f' tabindex="{tabindex}" aria-hidden="true"' if tabindex is not None else "")
+    return f'<a{attrs} href="{esc(offer["url"])}" rel="nofollow sponsored noopener" target="_blank">{label}</a>'
 
 
 def share_links(url, title):
@@ -423,31 +428,97 @@ def short(name, length=70):
     return name[:length] + ("…" if len(name) > length else "")
 
 
-def item_name(offer):
-    return f'<span class="item">{esc(short(offer["name"]))}</span>'
+PROMO = re.compile(r"【[^】]*(?:クーポン|ポイント|OFF|オフ|限定|ランキング|倍|SALE|セール|最大|特価|送料無料)[^】]*】|＼[^／]*／|[★☆◆■●]+")
 
 
-def thumb(offer, size=96):
-    if not offer.get("image"):
-        return '<span class="thumb empty"></span>'
-    return f'<img class="thumb" src="{esc(offer["image"])}" alt="{esc(short(offer["name"], 40))}" width="{size}" height="{size}" loading="lazy">'
+def clean_name(name):
+    """表示用に、商品名の頭に付く宣伝文句を外す。照合や status.json には元の商品名を使う。"""
+    cleaned = " ".join(PROMO.sub(" ", name).split())
+    return cleaned if len(cleaned) >= 8 else name
+
+
+def tag(label, value, suffix="円"):
+    """棚札。左に「1kgあたり」、右に数字。label の「あたり」の前で改行する。"""
+    return (f'<span class="tag"><small>{esc(label).replace("あたり", "<br>あたり")}</small>'
+            f'<b>{esc(value)}<u>{esc(suffix)}</u></b></span>')
+
+
+def gap_text(value, first):
+    """1位との差。画面側の絞り込み（FILTER_JS）でも同じ文を作る。"""
+    percent = math.floor((value / first - 1) * 100 + 0.5)
+    return f"1位より {percent:+d}%" if percent else "1位とほぼ同じ"
+
+
+def listing(entries, label, suffix="円", win="いちばん安い"):
+    """順位つきの一覧。entries は次の辞書のリスト（順位順）。
+
+    title: 見出しのHTML / sub: 補足 / value: 比べる数値 / text: 表示する数値 / detail: 価格の内訳のHTML / offer / group: 絞り込みの番号
+    """
+    rows = ""
+    for rank, e in enumerate(entries, 1):
+        offer = e["offer"]
+        image = '<span class="empty"></span>'
+        if offer.get("image"):
+            lazy = ' loading="lazy"' if rank > 3 else ""
+            image = f'<img src="{esc(offer["image"])}" alt="" width="84" height="84"{lazy}>'
+        postage = ' <em>送料別</em>' if offer["postage_extra"] else ""
+        gap = win if rank == 1 else gap_text(e["value"], entries[0]["value"])
+        rows += (
+            f'<li class="r{" win" if rank == 1 else ""}" data-v="{e["value"]:.6g}" data-g="{e.get("group", 0)}" data-ship="{int(offer["postage_extra"])}">'
+            f'<div class="ph">{offer_link(offer, image, tabindex=-1)}<i>{rank}</i></div>'
+            f'<div class="t"><p class="nm">{e["title"]}</p><p class="sh">{esc(e["sub"])}</p><p class="sh">{esc(offer["shop"])}</p>'
+            f'<p class="tg">{tag(label, e["text"], suffix)}<span class="up">{esc(gap)}</span></p></div>'
+            f'<div class="ft"><p>{e["detail"]}{postage}<small>販売価格 {yen(offer["price"])}、{offer["points"]:,}ポイント</small></p>'
+            f'{offer_link(offer, "楽天で見る", "go")}</div></li>')
+    return f'<ol class="list" data-win="{esc(win)}">{rows}</ol>'
+
+
+FILTER_JS = """<script>
+(() => {
+  const bar = document.querySelector(".pick"), list = document.querySelector(".list"), none = document.querySelector(".none");
+  const rows = [...list.children];
+  let group = "", free = false;
+  bar.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if ("free" in button.dataset) free = !free; else group = button.dataset.g;
+    bar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "free" in b.dataset ? free : b.dataset.g === group));
+    let rank = 0, first = 0;
+    rows.forEach(row => {
+      row.hidden = (group !== "" && row.dataset.g !== group) || (free && row.dataset.ship === "1");
+      if (row.hidden) return;
+      const value = Number(row.dataset.v);
+      if (++rank === 1) first = value;
+      const percent = Math.round((value / first - 1) * 100);
+      row.classList.toggle("win", rank === 1);
+      row.querySelector(".ph i").textContent = rank;
+      row.querySelector(".up").textContent = rank === 1 ? list.dataset.win : percent ? "1位より " + (percent > 0 ? "+" : "") + percent + "%" : "1位とほぼ同じ";
+    });
+    none.hidden = rank > 0;
+  });
+})();
+</script>"""
+
+
+def filter_bar(groups, entries):
+    """区分と送料で絞り込むボタン。groups は [(番号, 表示名)]。絞る意味がないときは空を返す。"""
+    counts = {g: sum(e.get("group", 0) == g for e in entries) for g, _ in groups}
+    groups = [(g, label) for g, label in groups if counts[g]]
+    postage = sum(e["offer"]["postage_extra"] for e in entries)
+    buttons = ""
+    if len(groups) > 1:
+        buttons += f'<button type="button" data-g="" aria-pressed="true">すべて {len(entries)}</button>'
+        buttons += "".join(f'<button type="button" data-g="{g}" aria-pressed="false">{esc(label)} {counts[g]}</button>' for g, label in groups)
+    if 0 < postage < len(entries):
+        buttons += '<button type="button" data-free aria-pressed="false">送料込みだけ</button>'
+    if not buttons:
+        return "", ""
+    return (f'<div class="pick" role="group" aria-label="絞り込み">{buttons}</div><noscript><style>.pick{{display:none}}</style></noscript>',
+            '<p class="none" hidden>条件に合う商品がありません。別の条件を選んでください。</p>' + FILTER_JS)
 
 
 def stats_bar(items):
     return '<dl class="stats">' + "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in items) + "</dl>"
-
-
-def podium(entries):
-    """上位3件を写真つきのカードで見せる。entries は (順位, 見出しHTML, 補足, 指標名, 指標値, offer)。"""
-    cards_html = ""
-    for rank, heading, sub, metric, value, offer in entries:
-        cards_html += (
-            f'<div class="pod p{rank}"><span class="badge r{rank}">{rank}位</span>{offer_link(offer, thumb(offer))}'
-            f'<div class="pod-body"><p class="pod-title">{heading}</p><p class="pod-sub">{esc(sub)}</p>'
-            f'<p class="pod-metric"><span>{esc(metric)}</span><b>{esc(value)}</b></p>'
-            f'<p class="pod-price">実質 {yen(offer["effective"])}</p>'
-            f'{offer_link(offer, "楽天市場で見る")}</div></div>')
-    return f'<div class="podium">{cards_html}</div>'
 
 
 def faq(pairs):
@@ -475,6 +546,7 @@ def price_note():
     return (f'<p class="note">価格は{STAMP}時点で楽天市場の商品検索から取得したものです。'
             "ポイントは商品ごとの通常倍率のみで計算しており、キャンペーンや会員ランクによる上乗せは含みません。"
             "商品名から自動で照合しているため、条件と違う商品が混ざることがあります。"
+            "「送料別」の商品は、送料を足すと順位が変わることがあります。"
             "最新の価格・送料・在庫・商品内容はリンク先でご確認ください。</p>")
 
 
@@ -496,6 +568,32 @@ def cards(items):
         for href, title, text in items) + "</div>"
 
 
+def split_title(title):
+    """「水の1Lあたり価格ランキング（500ml・2L）」を（品名, 1Lあたり, （500ml・2L））に分ける。"""
+    m = re.fullmatch(r"(.+?)の(1.*?あたり)価格ランキング(（.*）)?", title)
+    if m:
+        return m[1], m[2], m[3] or ""
+    return re.sub(r"の(コスパランキング|サイズ・解像度別の最安値)$", "", title), "", ""
+
+
+def set_tile(path, data, label="", text="", offer=None):
+    name = split_title(data["title"])[0]
+    specs = " ".join(s["name"] for s in data.get("products") or data.get("models"))
+    TILES[path] = {"name": name, "label": label, "text": text, "image": (offer or {}).get("image", ""),
+                   "words": f'{name} {data["title"]} {specs} {SEARCH_WORDS.get(path.split("/")[-2], "")}'}
+
+
+def tiles(paths, rel):
+    """品目を、写真と今日の最安単価つきで並べる。rel はこのページから見たサイトの先頭。"""
+    out = ""
+    for i, path in enumerate(paths):
+        t = TILES[path]
+        image = f'<img src="{esc(t["image"])}" alt="" width="72" height="72" loading="lazy">' if t["image"] else '<span class="empty"></span>'
+        price = tag(t["label"], t["text"]) if t["text"] else ""
+        out += f'<a href="{rel}{path}" data-w="{esc(t["words"])}">{image}<span class="nm">{esc(t["name"])}</span>{price}</a>'
+    return f'<div class="tiles">{out}</div>'
+
+
 # ---------- value: スコア÷価格のランキングと、モデル別の最安値ページ ----------
 
 def build_value(path, data, section):
@@ -508,26 +606,27 @@ def build_value(path, data, section):
         rows.append((spec["score"] / offers[0]["effective"] * 10000, spec, offers))
     rows.sort(key=lambda r: -r[0])
 
-    table_rows = []
+    entries = []
     for index, (value, spec, offers) in enumerate(rows):
         detail = slug(spec["name"]) + "/"
-        table_rows.append([str(index + 1), f'<a href="{detail}">{esc(spec["name"])}</a>', f'{spec["score"]:,}',
-                           *offer_cells(offers[0]), f"<strong>{value:,.0f}</strong>"])
+        entries.append({"title": f'<a href="{detail}">{esc(spec["name"])}</a>', "sub": f'{data["score_label"]} {spec["score"]:,}', "offer": offers[0],
+                        "value": value, "text": f"{value:,.0f}", "detail": f'実質 <b>{yen(offers[0]["effective"])}</b>'})
         neighbors = [(rows[i][1]["name"], i + 1) for i in (index - 1, index + 1) if 0 <= i < len(rows)]
         build_model_page(path + detail, data, spec, offers, value, index + 1, len(rows), neighbors, [section, (path, data["title"])])
 
-    body = f'<p class="lead">{esc(data["lead"])}</p>'
+    body = ""
     pairs = list(UPDATE_FAQ)
     if rows:
         value, spec, offers = rows[0]
-        body += stats_bar([("更新", STAMP), ("掲載", f"{len(rows)}モデル"), ("1位", spec["name"])])
-        body += podium([(i + 1, f'<a href="{slug(s["name"])}/">{esc(s["name"])}</a>', o[0]["shop"], "1万円あたりスコア", f"{v:,.0f}", o[0])
-                        for i, (v, s, o) in enumerate(rows[:3])])
+        bar, script = filter_bar([], entries)
+        body += bar + listing(entries, "1万円あたり", "点", "いちばんコスパが良い") + script
         pairs.insert(0, ("いまコスパが一番良いのはどれですか？",
                          f'{STAMP}時点では{spec["name"]}です。楽天市場の実質価格{yen(offers[0]["effective"])}に対して'
                          f'{data["score_label"]}が{spec["score"]:,}で、1万円あたりのスコアは{value:,.0f}でした。'))
-    body += "<h2>全モデルのランキング</h2>"
-    body += table(["順位", "モデル", data["score_label"], "最安価格", "ポイント", "実質価格", "ショップ", "1万円あたりスコア"], table_rows)
+        set_tile(path, data, "コスパ1位", f'{offers[0]["effective"]:,}', offers[0])
+    else:
+        set_tile(path, data)
+    body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     body += f'<p class="note">{esc(data["score_note"])}</p>'
     body += missing_note(missing, "モデル")
@@ -536,16 +635,23 @@ def build_value(path, data, section):
            [v for v, _, _ in rows])
     faq_html, faq_data = faq(pairs)
     body += faq_html + related_links(data)
-    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data])
+    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
+         heading=f'{esc(split_title(data["title"])[0])}<br>コスパの良い順')
+
+
+def price_entries(offers):
+    """実質価格そのものを比べる一覧（モデル別・区分別の最安値）の中身。"""
+    return [{"title": esc(short(clean_name(o["name"]), 60)), "sub": "", "offer": o, "value": o["effective"], "text": f'{o["effective"]:,}', "detail": ""}
+            for o in offers]
 
 
 def build_model_page(path, data, spec, offers, value, rank, total, neighbors, parents):
     best = offers[0]
-    body = (f'<p class="lead">{esc(spec["name"])}の、楽天市場で在庫のある新品の出品を、ポイント還元を引いた実質価格が安い順に並べています。'
-            f'最安は{esc(best["shop"])}の{yen(best["effective"])}（実質）です。</p>')
-    body += stats_bar([("更新", STAMP), ("最安（実質）", yen(best["effective"])), (data["score_label"], f'{spec["score"]:,}'), ("コスパ順位", f"{total}モデル中{rank}位")])
-    body += table(["順位", "商品名", "価格", "ポイント", "実質価格", "ショップ"],
-                  [[str(i), thumb(o, 64) + item_name(o), *offer_cells(o)] for i, o in enumerate(offers, 1)])
+    entries = price_entries(offers)
+    bar, script = filter_bar([], entries)
+    body = bar + listing(entries, "実質価格") + script
+    body += (f'<h2>この順位の見方</h2><p class="lead">{esc(spec["name"])}の、楽天市場で在庫のある新品の出品を、ポイント還元を引いた実質価格が安い順に並べています。'
+             f'最安は{esc(best["shop"])}の{yen(best["effective"])}（実質）です。</p>')
     body += (f'<h2>コスパ</h2><p>{esc(data["score_label"])}は{spec["score"]:,}で、実質価格1万円あたりのスコアは{value:,.0f}です。'
              f'<a href="../">{esc(data["title"])}</a>では{total}モデル中{rank}位です。</p>')
     if neighbors:
@@ -555,7 +661,7 @@ def build_model_page(path, data, spec, offers, value, rank, total, neighbors, pa
     body += f'<p class="note">{esc(data["score_note"])}</p>'
     page(path, f'{spec["name"]}の最安値（楽天市場）',
          f'{spec["name"]}を楽天市場のポイント込み実質価格が安い順に比較。最安は実質{yen(best["effective"])}。毎日自動更新。',
-         body, uses_api=True, parents=parents, dated=True)
+         body, uses_api=True, parents=parents, dated=True, heading=f'{esc(spec["name"])}<br>楽天市場の安い順')
 
 
 # ---------- unit: 内容量あたりの単価のランキング ----------
@@ -574,25 +680,39 @@ def build_unit(path, data, section):
     def amount_text(offer):
         return number(offer["amount"], 0 if float(offer["amount"]).is_integer() else 1) + data["unit"]
 
-    table_rows = [
-        [str(rank), esc(spec["name"]) + item_name(offer), esc(amount_text(offer)),
-         *offer_cells(offer), f"<strong>{number(unit_price, decimals)}円</strong>"]
-        for rank, (unit_price, spec, offer) in enumerate(rows, 1)
-    ]
-    body = f'<p class="lead">{esc(data["lead"])}</p>'
+    # 絞り込みの区分。data["filters"] があれば内容量の範囲で、なければ spec ごとに分ける
+    if "filters" in data:
+        groups = [(i, f["label"]) for i, f in enumerate(data["filters"], 1)]
+
+        def group_of(spec, offer):
+            return next((i for i, f in enumerate(data["filters"], 1) if f.get("min", 0) <= offer["amount"] < f.get("max", float("inf"))), 0)
+    else:
+        # 「microSD 128GB」「microSD 256GB」のように頭が同じなら、ボタンでは省く
+        names = [s.get("short", s["name"]) for s in data["products"]]
+        cut = os.path.commonprefix(names).rfind(" ") + 1 if len(names) > 1 else 0
+        groups = [(i, n[cut:]) for i, n in enumerate(names, 1)]
+
+        def group_of(spec, offer):
+            return data["products"].index(spec) + 1
+    entries = [{"title": esc(spec["name"]), "sub": short(clean_name(offer["name"])), "offer": offer, "value": unit_price,
+                "text": number(unit_price, decimals), "group": group_of(spec, offer),
+                "detail": f'{esc(amount_text(offer))}で実質 <b>{yen(offer["effective"])}</b>'} for unit_price, spec, offer in rows]
+    body = ""
+    name, _, suffix = split_title(data["title"])
     pairs = list(UPDATE_FAQ)
     if rows:
         unit_price, spec, offer = rows[0]
         best = f"{number(unit_price, decimals)}円"
-        body += stats_bar([("更新", STAMP), ("掲載", f"{len(rows)}件"), (f'最安の{data["per_label"]}', best)])
-        body += podium([(i + 1, esc(s["name"]), short(o["name"], 44), data["per_label"], f"{number(u, decimals)}円", o)
-                        for i, (u, s, o) in enumerate(rows[:3])])
+        bar, script = filter_bar(groups, entries)
+        body += bar + listing(entries, data["per_label"]) + script
         pairs.insert(0, (f'いま{data["per_label"]}が一番安いのはどれですか？',
                          f'{STAMP}時点では、{offer["shop"]}の「{short(offer["name"], 50)}」です。'
                          f'内容量{amount_text(offer)}で実質{yen(offer["effective"])}、{data["per_label"]}{best}でした。'))
         pairs.append(("単価はどう計算していますか？", f'ポイント還元を引いた実質価格を内容量で割り、{data["per_label"]}の金額に直しています。'))
-    body += "<h2>単価の安い順</h2>"
-    body += table(["順位", "商品", "内容量", "価格", "ポイント", "実質価格", "ショップ", data["per_label"]], table_rows)
+        set_tile(path, data, data["per_label"], number(unit_price, decimals), offer)
+    else:
+        set_tile(path, data)
+    body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     if data.get("note"):
         body += f'<p class="note">{esc(data["note"])}</p>'
@@ -603,30 +723,39 @@ def build_unit(path, data, section):
            [u for u, _, _ in rows])
     faq_html, faq_data = faq(pairs)
     body += faq_html + related_links(data)
-    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data])
+    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
+         heading=f'{esc(name + ("" if len(data["products"]) > 1 else suffix))}<br>{esc(data["per_label"])}の安い順')
 
 
 # ---------- cheapest: 区分ごとの最安 ----------
 
 def build_cheapest(path, data, section):
-    table_rows, missing = [], []
+    groups, missing = [], []
     for spec in data["products"]:
         offers = offers_for(spec, data["exclude"], data.get("ng_keyword", ""), limit=spec.get("limit", 3), siblings=data["products"])
         if not offers:
             missing.append(spec["name"] + ("（取得失敗）" if offers is None else ""))
             continue
-        table_rows += [[esc(spec["name"]), thumb(offer, 64) + item_name(offer), *offer_cells(offer)] for offer in offers]
-    body = f'<p class="lead">{esc(data["lead"])}</p>'
-    body += stats_bar([("更新", STAMP), ("掲載", f"{len(table_rows)}件")])
-    body += table(["区分", "商品名", "価格", "ポイント", "実質価格", "ショップ"], table_rows, left=(0, 1))
+        groups.append((spec, offers))
+    count = sum(len(offers) for _, offers in groups)
+    body = ""
+    if groups:
+        body += '<nav class="pick" aria-label="区分">' + "".join(f'<a href="#g{i}">{esc(spec["name"])}</a>' for i, (spec, _) in enumerate(groups, 1)) + "</nav>"
+        body += "".join(f'<h2 id="g{i}">{esc(spec["name"])}</h2>' + listing(price_entries(offers), "実質価格") for i, (spec, offers) in enumerate(groups, 1))
+        cheapest = min((offers[0] for _, offers in groups), key=lambda o: o["effective"])
+        set_tile(path, data, "最安", f'{cheapest["effective"]:,}', cheapest)
+    else:
+        set_tile(path, data)
+    body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     if data.get("note"):
         body += f'<p class="note">{esc(data["note"])}</p>'
     body += missing_note(missing, "区分")
-    record(path, data["title"], len(table_rows), missing, [], [])
+    record(path, data["title"], count, missing, [], [])
     faq_html, faq_data = faq(UPDATE_FAQ)
     body += faq_html + related_links(data)
-    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data])
+    page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
+         heading=esc(data["title"]).replace("の", "の<br>", 1))
 
 
 BUILDERS = {"value": build_value, "unit": build_unit, "cheapest": build_cheapest}
@@ -742,10 +871,27 @@ def build_size():
 
 # ---------- 全体 ----------
 
-def home_section(path, title, description, items):
-    links = "".join(f'<a href="{esc(path + href)}">{esc(label)}</a>' for href, label, _ in items)
-    return (f'<section class="home-section"><h2><a href="{esc(path)}">{esc(title)}</a></h2>'
-            f'<p>{esc(description)}</p><div class="chips">{links}</div></section>')
+def home_section(path, title, items):
+    links = "".join(f'<a href="{esc(path + href)}" data-w="{esc(label)}">{esc(label)}</a>' for href, label, _ in items)
+    return f'<section><h2><a href="{esc(path)}">{esc(title)}</a></h2><div class="links">{links}</div></section>'
+
+
+SEARCH_JS = """<script>
+(() => {
+  const input = document.getElementById("find"), none = document.querySelector(".none");
+  // ひらがなとカタカナ、大文字と小文字、全角と半角の違いを無視する
+  const norm = t => t.normalize("NFKC").toLowerCase().replace(/[\\s\u30fc-]/g, "").replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+  const links = [...document.querySelectorAll("[data-w]")].map(a => [a, norm(a.dataset.w)]);
+  const hits = () => links.filter(([a]) => !a.hidden);
+  input.addEventListener("input", () => {
+    const words = input.value.split(/\\s+/).map(norm).filter(Boolean);
+    links.forEach(([a, text]) => { a.hidden = !words.every(w => text.includes(w)); });
+    document.querySelectorAll("main section").forEach(s => { s.hidden = !s.querySelector("[data-w]:not([hidden])"); });
+    none.hidden = hits().length > 0;
+  });
+  input.addEventListener("keydown", event => { if (event.key === "Enter" && input.value && hits().length) location.href = hits()[0][0].href; });
+})();
+</script>"""
 
 
 def main():
@@ -758,26 +904,27 @@ def main():
     labels = dict(NAV)
     home = ""
     for section_path, title, description, entries in SECTIONS:
-        section_cards = []
+        section_paths = []
         for name, kind in entries:
             data = load(name + ".json")
             BUILDERS[kind](f"{section_path}{name}/", data, (section_path, labels[section_path]))
-            section_cards.append((f"{name}/", data["title"], data["description"]))
+            section_paths.append(f"{section_path}{name}/")
             print(f"  built {section_path}{name}/  api ok: {stats['ok']}  fail: {stats['fail']}", flush=True)
-        page(section_path, title, description, f'<p class="lead">{esc(description)}</p>' + cards(section_cards))
-        home += home_section(section_path, title, description, section_cards)
+        page(section_path, title, description, f'<p class="lead">{esc(description)}</p>' + tiles(section_paths, "../"), uses_api=True)
+        home += f'<section><h2><a href="{section_path}">{esc(labels[section_path])}</a></h2>{tiles(section_paths, "")}</section>'
 
-    home += home_section("denki/", "家電の電気代早見表", "家電ごとの電気代の目安を、使う時間別に一覧にしています。", build_denki())
-    home += home_section("size/", "サイズ早見表", "モニターとテレビの画面サイズを、インチからセンチに直せます。", build_size())
-    home += home_section("tools/", "計算ツール", "単価、電気代、実質価格、割引、消費税をその場で計算できます。", build_tools())
+    home += home_section("denki/", "家電の電気代早見表", build_denki())
+    home += home_section("size/", "サイズ早見表", build_size())
+    home += home_section("tools/", "計算ツール", build_tools())
 
     about = (ROOT / "about.html").read_text(encoding="utf-8").replace("{{operator}}", esc(SITE["operator"])).replace("{{contact}}", esc(SITE["contact"]))
     page("about/", "このサイトについて", "運営者情報、広告、免責事項について。", about)
 
-    hero = (f'<p class="hero">{esc(SITE["description"])}</p>'
-            + stats_bar([("最終更新", STAMP), ("ページ数", f"{len(PAGES) + 1}"), ("価格の更新", "毎日自動")]))
+    hero = ('<p class="lead">楽天市場の価格を、同じ量あたりにそろえて毎日比べています。</p>'
+            '<input id="find" class="find" type="search" placeholder="品名でさがす（米、おむつ、SSD）" aria-label="品名でさがす" autocomplete="off">'
+            '<p class="none" hidden>見つかりませんでした。短い言葉か、別の呼び方でためしてください。</p><div id="items"></div>')
     website = {"@context": "https://schema.org", "@type": "WebSite", "name": SITE["name"], "url": SITE["base_url"], "description": SITE["description"]}
-    page("", SITE["tagline"], SITE["description"], hero + home, extra_ld=[website])
+    page("", SITE["tagline"], SITE["description"], hero + home + SEARCH_JS, uses_api=True, extra_ld=[website], heading="同じ量なら、どれがいちばん安い？")
 
     if LIVE and stats["ok"] == 0:
         # 全滅したときは空のサイトで上書きしない（前回の公開内容が残る）

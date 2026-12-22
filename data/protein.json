@@ -30,6 +30,7 @@
       "単価計算機（どっちが安い？）"
     ]
   ],
+  "filters": [{"label": "1kg前後", "max": 1500}, {"label": "2kg以上", "min": 1500}],
   "products": [
     {"name": "ザバス ホエイプロテイン100 980g", "amount": 980, "keyword": "ザバス ホエイプロテイン100 980g", "min_price": 2500, "must": [["ザバス", "SAVAS"], ["ホエイプロテイン100"], ["980G"]], "max_price": 8000},
     {"name": "グロング ホエイプロテイン100 1kg", "amount": 1000, "keyword": "グロング ホエイプロテイン 1kg", "min_price": 1800, "must": [["グロング", "GRONG"], ["ホエイ"], ["1KG", "1000G"]], "exclude": ["500G"], "max_price": 8000},
