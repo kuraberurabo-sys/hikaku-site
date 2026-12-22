@@ -292,6 +292,21 @@ for path in sorted(pathlib.Path("data").glob("*.json")):
     if len(lack) > LACK_ALLOWED.get(path.name, 0):
         bad.append((path.name, "例が2件ずつ足りない区分", lack))
 
+# 並べ方: 送料別で3,980円未満の出品は送料込みの後ろ、3,980円以上は単価順のまま。
+# 価格順の検索で1ページ目が送料別だけなら、2ページ目も見て送料込みを探す
+def item(shop, price, postage):
+    return {"itemName": "テスト品", "itemPrice": price, "postageFlag": postage, "shopName": shop, "pointRate": 1}
+
+
+filler = [{"itemName": "別の物", "itemPrice": 1, "shopName": "x"}] * 28
+result_pages = {1: [item("送料別の安い店", 3000, 1), item("送料別の店2", 3100, 1)] + filler, 2: [item("送料込みの店", 3500, 0), item("高い送料別", 3980, 1)]}
+b.LIVE, saved = True, (b.LIVE, b.api_search)
+b.api_search = lambda keyword, low, page, *rest: result_pages.get(page, [])
+order = [o["shop"] for o in b.offers_for({"name": "t", "keyword": "t", "min_price": 1, "must": [["テスト品"]]}, [], limit=4)]
+b.LIVE, b.api_search = saved
+if order != ["送料込みの店", "高い送料別", "送料別の安い店", "送料別の店2"]:
+    bad.append(("送料別の並べ方", order))
+
 print("cases", len(cases), "/ fail", len(bad), "/ 例が足りない既存の区分", lack_total)
 for row in bad:
     print("  FAIL", row)

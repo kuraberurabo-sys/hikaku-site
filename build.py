@@ -207,8 +207,22 @@ def sample_items(spec):
              "shopName": "サンプル店", "itemUrl": "#", "mediumImageUrls": []}]
 
 
+FREE_SHIPPING_LINE = 3980  # 楽天では、この額以上で送料無料になる店が多い
+
+
+def extra_postage(offer):
+    """送料が別にかかる見込みの出品か。送料の額はAPIで取れず単価に足せないので、送料込みの後ろに並べる。"""
+    return offer["postage_extra"] and offer["price"] < FREE_SHIPPING_LINE
+
+
+def rank_key(offer):
+    return extra_postage(offer), offer["unit_price"]
+
+
 def offers_for(spec, common_exclude, ng_keyword="", limit=1, siblings=()):
     """spec に一致する出品を、内容量あたりの実質価格が安い順に返す。取得失敗は None。
+
+    送料が別にかかる見込みの出品は、送料込みの後ろに回す（rank_key）。
 
     siblings は同じ表に並ぶ他の spec。複数モデルから選ぶ形式の出品は、表示価格が
     最安モデルのものなので、他の spec にも一致する出品は外す。
@@ -268,15 +282,15 @@ def offers_for(spec, common_exclude, ng_keyword="", limit=1, siblings=()):
                 "url": item.get("affiliateUrl") or item.get("itemUrl", "#"),
                 "postage_extra": item.get("postageFlag") == 1,
             })
-        # 価格順なら、見つかった時点でそれより安い出品は無いので打ち切れる
-        if len(items) < 30 or (offers and sort == "+itemPrice"):
+        # 価格順なら、見つかった時点でそれより安い出品は無いので打ち切れる。送料別しか無いうちは次も見る
+        if len(items) < 30 or (sort == "+itemPrice" and not all(map(extra_postage, offers))):
             break
     if not offers:
         return []
     # 付属品の混入や内容量の読み違いを避けるため、中央値から大きく外れて安いものを落とす
     median = statistics.median(o["unit_price"] for o in offers)
     floor = median * spec.get("outlier", 0.6)
-    offers = sorted((o for o in offers if o["unit_price"] >= floor), key=lambda o: o["unit_price"])
+    offers = sorted((o for o in offers if o["unit_price"] >= floor), key=rank_key)
     # 同じ店が色違いや重複出品で並ぶので、店ごとに最安の1件だけ残す
     by_shop = {}
     for offer in offers:
@@ -455,16 +469,25 @@ def listing(entries, label, suffix="円", win="いちばん安い"):
     title: 見出しのHTML / sub: 補足 / value: 比べる数値 / text: 表示する数値 / detail: 価格の内訳のHTML / offer / group: 絞り込みの番号
     """
     rows = ""
+    late_first = bool(entries) and extra_postage(entries[0]["offer"])
+    separated = late_first
     for rank, e in enumerate(entries, 1):
         offer = e["offer"]
+        late = extra_postage(offer)
+        if late and not separated:
+            rows += '<li class="sep">ここから下は、送料が別にかかる商品です。送料を足すと高くなるため、後ろに並べています。</li>'
+            separated = True
         image = '<span class="empty"></span>'
         if offer.get("image"):
             lazy = ' loading="lazy"' if rank > 3 else ""
             image = f'<img src="{esc(offer["image"])}" alt="" width="84" height="84"{lazy}>'
         postage = ' <em>送料別</em>' if offer["postage_extra"] else ""
-        gap = win if rank == 1 else gap_text(e["value"], entries[0]["value"])
+        if rank == 1:
+            gap = "送料を除いて最安" if late else win
+        else:
+            gap = "送料を除いた値段" if late and not late_first else gap_text(e["value"], entries[0]["value"])
         rows += (
-            f'<li class="r{" win" if rank == 1 else ""}" data-v="{e["value"]:.6g}" data-g="{e.get("group", 0)}" data-ship="{int(offer["postage_extra"])}">'
+            f'<li class="r{" win" if rank == 1 else ""}" data-v="{e["value"]:.6g}" data-g="{e.get("group", 0)}" data-ship="{int(offer["postage_extra"])}" data-late="{int(late)}">'
             f'<div class="ph">{offer_link(offer, image, tabindex=-1)}<i>{rank}</i></div>'
             f'<div class="t"><p class="nm">{e["title"]}</p><p class="sh">{esc(e["sub"])}</p><p class="sh">{esc(offer["shop"])}</p>'
             f'<p class="tg">{tag(label, e["text"], suffix)}<span class="up">{esc(gap)}</span></p></div>'
@@ -476,24 +499,27 @@ def listing(entries, label, suffix="円", win="いちばん安い"):
 FILTER_JS = """<script>
 (() => {
   const bar = document.querySelector(".pick"), list = document.querySelector(".list"), none = document.querySelector(".none");
-  const rows = [...list.children];
+  const rows = [...list.querySelectorAll(".r")], sep = list.querySelector(".sep");
   let group = "", free = false;
   bar.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button) return;
     if ("free" in button.dataset) free = !free; else group = button.dataset.g;
     bar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", "free" in b.dataset ? free : b.dataset.g === group));
-    let rank = 0, first = 0;
+    let rank = 0, first = 0, firstLate = false, late = false;
     rows.forEach(row => {
       row.hidden = (group !== "" && row.dataset.g !== group) || (free && row.dataset.ship === "1");
       if (row.hidden) return;
       const value = Number(row.dataset.v);
-      if (++rank === 1) first = value;
+      late = row.dataset.late === "1";
+      if (++rank === 1) { first = value; firstLate = late; }
       const percent = Math.round((value / first - 1) * 100);
       row.classList.toggle("win", rank === 1);
       row.querySelector(".ph i").textContent = rank;
-      row.querySelector(".up").textContent = rank === 1 ? list.dataset.win : percent ? "1位より " + (percent > 0 ? "+" : "") + percent + "%" : "1位とほぼ同じ";
+      row.querySelector(".up").textContent = rank === 1 ? (late ? "送料を除いて最安" : list.dataset.win) : late && !firstLate ? "送料を除いた値段" : percent ? "1位より " + (percent > 0 ? "+" : "") + percent + "%" : "1位とほぼ同じ";
     });
+    // 後ろの行ほど送料別なので、最後に見えている行が送料別で、先頭がそうでなければ区切りを出す
+    if (sep) sep.hidden = !late || firstLate;
     none.hidden = rank > 0;
   });
 })();
@@ -546,7 +572,8 @@ def price_note():
     return (f'<p class="note">価格は{STAMP}時点で楽天市場の商品検索から取得したものです。'
             "ポイントは商品ごとの通常倍率のみで計算しており、キャンペーンや会員ランクによる上乗せは含みません。"
             "商品名から自動で照合しているため、条件と違う商品が混ざることがあります。"
-            "「送料別」の商品は、送料を足すと順位が変わることがあります。"
+            f"送料別で{FREE_SHIPPING_LINE:,}円未満の商品は、送料を足すと高くなるため、送料込みの商品の後ろに並べています。"
+            f"{FREE_SHIPPING_LINE:,}円以上の「送料別」は、送料無料になる店が多いため、そのままの順位です。送料がかかる店もあります。"
             "最新の価格・送料・在庫・商品内容はリンク先でご確認ください。</p>")
 
 
@@ -675,7 +702,7 @@ def build_unit(path, data, section):
             missing.append(spec["name"] + ("（取得失敗）" if offers is None else ""))
             continue
         rows += [(offer["unit_price"] * data["per"], spec, offer) for offer in offers]
-    rows.sort(key=lambda r: r[0])
+    rows.sort(key=lambda r: rank_key(r[2]))
 
     def amount_text(offer):
         return number(offer["amount"], 0 if float(offer["amount"]).is_integer() else 1) + data["unit"]

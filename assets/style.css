@@ -74,6 +74,7 @@ main ul { padding-left: 1.2em; }
 /* 順位の一覧 */
 .list { list-style: none; margin: 12px -16px 16px; padding: 0; background: var(--paper); }
 .r { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 12px; padding: 12px 16px; border-bottom: 1px solid var(--rail); }
+.sep { padding: 14px 16px 10px; background: var(--shelf); border-bottom: 1px solid var(--rail); font-size: 0.84rem; font-weight: 600; line-height: 1.5; }
 .ph { position: relative; width: 84px; height: 84px; }
 .ph img, .ph .empty { display: block; width: 84px; height: 84px; object-fit: contain; background: #fff; }
 .ph i { position: absolute; left: 0; top: 0; min-width: 22px; padding: 0 5px; background: #17211d; color: #fff; font-size: 0.86rem; font-style: normal; font-weight: 800; line-height: 22px; text-align: center; pointer-events: none; }
