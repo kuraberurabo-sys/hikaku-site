@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import sys
+from collections import Counter
 
 proj = str(pathlib.Path(__file__).resolve().parent.parent)
 sys.path.insert(0, proj)
@@ -170,6 +171,10 @@ cases = [
     ("dishtab.json", "ジョイ ジェルタブ", "【今月のオススメ品】P&G ジョイ ジェルタブ PRO 76個入 大容量 食洗機用洗剤", (True, 76.0)),
     ("dishtab.json", "ジョイ ジェルタブ", "ジョイ ジェルタブ W除菌 食洗機用洗剤 【ジョイ(Joy)】 ジェルタブ クリスタル 76個入 / ジェルタブ 76個入 / ジェルタブ 100個入", (True, 76.0)),
     ("dishtab.json", "ジョイ ジェルタブ", "フィニッシュ タブレット 150粒 パワーキューブ", (False, 150.0)),
+    ("dishtab.json", "フィニッシュ パワーキューブ", "【6袋】フィニッシュ パワーキューブ 150粒 タブレット タブレット洗剤 洗剤 食洗機用 食洗機用洗剤 食器洗い機用洗剤 食器洗い洗剤 食器洗浄機用洗剤 食器洗い機用 6袋セット 6個セット 凝縮パワーキューブ キッチン 台所 合成洗剤 除菌 タブレット洗剤 置くだけ 150個", (True, 900.0)),
+    ("dishtab.json", "フィニッシュ パワーキューブ", "【3袋】フィニッシュ パワーキューブ 150粒 タブレット タブレット洗剤 洗剤 食洗機用 食洗機用洗剤 食器洗い機用洗剤 食器洗い洗剤 食器洗浄機用洗剤 食器洗い機用 3袋セット 3個セット 凝縮パワーキューブ キッチン 台所 合成洗剤 除菌 タブレット洗剤 置くだけ 150個", (True, 450.0)),
+    ("dishtab.json", "ジョイ ジェルタブ", "ジョイ ジェルタブ クリスタル PRO洗浄 食洗器用洗剤 32個入り 【5セット】 まとめ買い P&G", (True, 160.0)),
+    ("dishtab.json", "ジョイ ジェルタブ", "ジョイ PRO洗浄【食洗機用ジェルタブ クリスタル】110個 [大容量]×２袋", (True, 220.0)),
     ("dishtab.json", "ジョイ ジェルタブ", "食洗機用ジョイ 洗剤 粉末 オレンジピール成分入り つめかえ用 特大 930g", (False, None)),
     ("protein.json", "グロング ホエイプロテイン100 1kg", "GronG(グロング) プロテイン ホエイプロテイン100 ベーシック 風味付き 1kg 500g", (False, 1000)),
     ("protein.json", "グロング ホエイプロテイン100 1kg", "グロング プロテイン ホエイプロテイン 1kg スタンダード 風味付き ナチュラル ビタミン11種配合 GronG 置き換え ダイエット タンパク質 サプリメント アミノ酸スコア100 美味しい 送料無料 ポイント", (True, 1000)),
@@ -267,7 +272,27 @@ for file, name, item, want in cases:
     got = check(file, name, item)
     if got[0] != want[0] or (want[0] and got[1] != want[1]):
         bad.append((name, item, got, want))
-print("cases", len(cases) - len(bad), "/", len(cases))
+# 区分ごとに「一致すべき例」と「外すべき例」が2件ずつあるかを確かめる。
+# LACK_ALLOWED は、この確認を入れる前（2026-12-22）から例が足りない区分の数。
+# 例を足したら減らす。数を増やして通してはいけない。
+LACK_ALLOWED = {
+    "battery.json": 2, "console.json": 4, "danboru.json": 2, "diaper.json": 5,
+    "hdd.json": 3, "kairo.json": 1, "memory.json": 4, "monitor.json": 5,
+    "paper.json": 2, "petfood.json": 2, "protein.json": 10, "psu.json": 4,
+    "rice.json": 3, "sdcard.json": 4, "ssd.json": 5, "tissue.json": 1,
+    "water.json": 1,
+}
+counts = Counter((file, name, want[0]) for file, name, _, want in cases)
+lack_total = 0
+for path in sorted(pathlib.Path("data").glob("*.json")):
+    products = json.loads(path.read_text(encoding="utf-8")).get("products", [])
+    lack = [s["name"] for s in products
+            if min(counts[path.name, s["name"], True], counts[path.name, s["name"], False]) < 2]
+    lack_total += len(lack)
+    if len(lack) > LACK_ALLOWED.get(path.name, 0):
+        bad.append((path.name, "例が2件ずつ足りない区分", lack))
+
+print("cases", len(cases), "/ fail", len(bad), "/ 例が足りない既存の区分", lack_total)
 for row in bad:
     print("  FAIL", row)
 sys.exit(1 if bad else 0)
