@@ -134,7 +134,7 @@ details p { margin: 8px 0 2px; font-size: 0.9rem; }
 .tool { margin: 16px 0; padding: 16px; background: var(--paper); border: 1px solid var(--rail); }
 .tool h2 { margin-top: 4px; }
 .tool label { display: block; margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
-.tool input { width: 100%; max-width: 260px; padding: 9px; border: 1px solid var(--muted); border-radius: 4px; background: var(--shelf); color: var(--ink); font-size: 1rem; }
+.tool input, .tool select { width: 100%; max-width: 260px; padding: 9px; border: 1px solid var(--muted); border-radius: 4px; background: var(--shelf); color: var(--ink); font-size: 1rem; }
 .tool .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .tool .row input { flex: 1 1 100px; max-width: none; }
 .tool button { min-height: 42px; margin-top: 12px; padding: 0 16px; border: 1.5px solid var(--link); border-radius: 4px; background: transparent; color: var(--link); font-size: 0.9rem; font-weight: 600; cursor: pointer; }

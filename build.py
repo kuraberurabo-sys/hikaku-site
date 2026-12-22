@@ -351,11 +351,12 @@ def json_ld(data):
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace("<", "\\u003c") + "</script>\n"
 
 
-def page(path, title, description, body, uses_api=False, parents=(), dated=False, extra_ld=(), heading=None):
+def page(path, title, description, body, uses_api=False, parents=(), dated=False, extra_ld=(), heading=None, ads=False):
     """path は dist からの相対ディレクトリ（"" がトップ）。parents はパンくずの親 [(path, 表示名), ...]。
 
     dated のページは、検索結果で新しさが伝わるよう title に年月を付ける。
     heading は画面に出す見出しのHTML。省くと title をそのまま使う。
+    ads は、楽天のAPIを使わないページに紹介リンクを置くときに True（広告の表示を出す）。
     """
     depth = len([p for p in path.split("/") if p])
     rel = "../" * depth
@@ -371,6 +372,8 @@ def page(path, title, description, body, uses_api=False, parents=(), dated=False
         if not LIVE:
             head_extra += '<meta name="robots" content="noindex">\n'
             notices += '<p class="notice warn">表示中の価格はサンプルデータです。実在の価格ではありません。</p>\n'
+    elif ads:
+        notices += '<p class="notice">本ページはアフィリエイト広告を利用しています。</p>\n'
 
     crumbs = ""
     if path:
@@ -586,13 +589,16 @@ def record(path, title, count, missing, top, metrics):
     STATUS.append({"path": path, "title": title, "count": count, "missing": missing, "top": top, "first_vs_median": spread})
 
 
-def price_note():
+def price_note(path):
+    rel = "../" * path.count("/")
     return (f'<p class="note">価格は{STAMP}時点で楽天市場の商品検索から取得したものです。'
             "ポイントは商品ごとの通常倍率のみで計算しており、キャンペーンや会員ランクによる上乗せは含みません。"
             "商品名から自動で照合しているため、条件と違う商品が混ざることがあります。"
             f"送料別で{FREE_SHIPPING_LINE:,}円未満の商品は、送料を足すと高くなるため、送料込みの商品の後ろに並べています。"
             f"{FREE_SHIPPING_LINE:,}円以上の「送料別」は、送料無料になる店が多いため、そのままの順位です。送料がかかる店もあります。"
-            "最新の価格・送料・在庫・商品内容はリンク先でご確認ください。</p>")
+            "最新の価格・送料・在庫・商品内容はリンク先でご確認ください。</p>"
+            '<p class="note">楽天モバイルの契約者は、楽天市場のポイントが+4倍（要エントリー、月2,000ポイントまで）になります。'
+            f'<a href="{rel}tools/rakuten-mobile/">楽天モバイルは得か計算する</a></p>')
 
 
 def missing_note(missing, label):
@@ -698,7 +704,7 @@ def build_value(path, data, section):
         set_tile(path, data)
     body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
-    body += price_note()
+    body += price_note(path)
     body += f'<p class="note">{esc(data["score_note"])}</p>'
     body += missing_note(missing, "モデル")
     record(path, data["title"], len(rows), missing,
@@ -729,7 +735,7 @@ def build_model_page(path, data, spec, offers, value, rank, total, neighbors, pa
     if neighbors:
         body += "<h2>順位の近いモデル</h2><ul>" + "".join(
             f'<li><a href="../{slug(name)}/">{esc(name)}</a>（{position}位）</li>' for name, position in neighbors) + "</ul>"
-    body += price_note()
+    body += price_note(path)
     body += f'<p class="note">{esc(data["score_note"])}</p>'
     page(path, f'{spec["name"]}の最安値（楽天市場）',
          f'{spec["name"]}を楽天市場のポイント込み実質価格が安い順に比較。最安は実質{yen(best["effective"])}。毎日自動更新。',
@@ -786,7 +792,7 @@ def build_unit(path, data, section):
         set_tile(path, data)
     body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
-    body += price_note()
+    body += price_note(path)
     if data.get("note"):
         body += f'<p class="note">{esc(data["note"])}</p>'
     body += missing_note(missing, "商品")
@@ -821,7 +827,7 @@ def build_cheapest(path, data, section):
         set_tile(path, data)
     body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
-    body += price_note()
+    body += price_note(path)
     if data.get("note"):
         body += f'<p class="note">{esc(data["note"])}</p>'
     body += missing_note(missing, "区分")
@@ -841,8 +847,8 @@ def build_tools():
     tools = []
     for source in sorted((ROOT / "tools").glob("*.html")):
         text = source.read_text(encoding="utf-8")
-        meta = dict(re.findall(r"^<!--\s*(title|description):\s*(.+?)\s*-->$", text, re.M))
-        page(f"tools/{source.stem}/", meta["title"], meta["description"], text, parents=[("tools/", "計算ツール")])
+        meta = dict(re.findall(r"^<!--\s*(title|description|pr):\s*(.+?)\s*-->$", text, re.M))
+        page(f"tools/{source.stem}/", meta["title"], meta["description"], text, parents=[("tools/", "計算ツール")], ads="pr" in meta)
         tools.append((f"{source.stem}/", meta["title"], meta["description"]))
     page("tools/", "計算ツール", "買い物や家計で使える無料の計算ツール集。", cards(tools))
     return tools

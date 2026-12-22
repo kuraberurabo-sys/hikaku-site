@@ -1,0 +1,64 @@
+<!-- title: 楽天モバイルは得か計算（楽天市場のポイント+4倍込み） -->
+<!-- description: 今のスマホ代と楽天市場で使う金額から、楽天モバイルに変えると年間いくら得か損かを計算。ポイント+4倍の上限も反映し、損になる場合もそのまま表示します。 -->
+<!-- pr: yes -->
+<p>楽天モバイルを契約して楽天市場でエントリーすると、楽天市場のポイントが+4倍（月2,000ポイントまで）になります。その分を料金から引いて、今のスマホ代と比べます。変えると損になる場合も、そのまま表示します。</p>
+<div class="tool">
+  <label for="bill">今のスマホ代（円/月・税込。端末の分割払いは除く）</label>
+  <input id="bill" type="number" inputmode="numeric" min="0" placeholder="例: 3000">
+  <label for="plan">1か月に使うデータ量</label>
+  <select id="plan">
+    <option value="1078">3GBまで（1,078円）</option>
+    <option value="2178">3GB超〜20GBまで（2,178円）</option>
+    <option value="3278">20GB超（3,278円）</option>
+  </select>
+  <label for="shopping">楽天市場で使う金額（円/月・税込。ふるさと納税は除く）</label>
+  <input id="shopping" type="number" inputmode="numeric" min="0" placeholder="例: 10000">
+  <div class="result" id="result" aria-live="polite"></div>
+</div>
+<p class="note">料金とポイントの条件は、2026年12月22日に楽天モバイルと楽天市場の公式ページで確認したものです。通話料、オプション料、手数料、家族割引や年齢別の割引は計算に入れていません。ポイントは、税込の金額を1.1で割った税抜額の4%（月2,000ポイントまで）とした目安です。楽天ふるさと納税の寄付とクーポンで引かれた分は、原則としてポイントの対象になりません。</p>
+
+<h2>買い物の金額と、ポイントを引いた料金</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>買い物/月</th><th>ポイント</th><th>3GB</th><th>20GB</th><th>20GB超</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>1,078</td><td>2,178</td><td>3,278</td></tr>
+<tr><td>5,000</td><td>200</td><td>878</td><td>1,978</td><td>3,078</td></tr>
+<tr><td>10,000</td><td>400</td><td>678</td><td>1,778</td><td>2,878</td></tr>
+<tr><td>30,000</td><td>1,200</td><td>-122</td><td>978</td><td>2,078</td></tr>
+<tr><td>50,000〜</td><td>2,000</td><td>-922</td><td>178</td><td>1,278</td></tr>
+</tbody></table></div>
+<p class="note">買い物は1か月に楽天市場で使う税抜の金額です。単位は円です。マイナスは、ポイントが料金を上回る分です。現金が戻るわけではありません。</p>
+<p>3GBまでの料金1,078円をポイントだけで取り戻すには、楽天市場で月に税抜26,950円の買い物が必要です。</p>
+
+<h2>変えないほうがよい人</h2>
+<ul>
+<li>今のスマホ代がすでに月1,000円前後で、楽天市場をあまり使わない人</li>
+<li>期間限定ポイントを使い切れない人（+4倍の分は買い物の翌月15日に付き、期限は付いた月の翌月末です）</li>
+<li>自宅や職場が楽天モバイルの電波の入りにくい場所にある人（契約の前に公式のエリアマップで確認してください）</li>
+</ul>
+
+<h2>申し込む前に確かめること</h2>
+<ul>
+<li>ポイント+4倍には、契約とは別に楽天市場でのエントリー（最初の1回）が必要です。申し込みと同じ楽天IDで行ってください。</li>
+<li>公式サイトには乗り換えや紹介のキャンペーンがあります。条件と特典は時期で変わるので、先に見比べてください。</li>
+<li>今の携帯会社の解約条件と、端末の分割払いの残りを確認してください。</li>
+</ul>
+<p>【PR】料金、エリア、キャンペーンの最新の内容は公式サイトで確認できます：<a href="https://hb.afl.rakuten.co.jp/hsc/5b4ec53b.3c302252.5b4ec53c.d9d76863/?link_type=text&rafst=rmn&ut=eyJwYWdlIjoic2hvcCIsInR5cGUiOiJ0ZXh0IiwiY29sIjoxLCJjYXQiOjEsImJhbiI6Im5hbWUiLCJhbXAiOmZhbHNlfQ%3D%3D" target="_blank" rel="nofollow sponsored noopener" style="word-wrap:break-word;">楽天モバイル</a></p>
+<p class="note">このリンクから申し込みがあると、運営者に紹介料が支払われることがあります。計算の結果は紹介料で変わりません。</p>
+<p class="note">出典：楽天モバイル「Rakuten最強プラン（料金プラン）」、楽天市場「SPU（スーパーポイントアッププログラム）」</p>
+<script>
+const ids = ["bill", "plan", "shopping"];
+function update() {
+  const [bill, plan, shopping] = ids.map(id => parseFloat(document.getElementById(id).value) || 0);
+  const result = document.getElementById("result");
+  if (!(bill > 0)) { result.textContent = ""; return; }
+  const points = Math.min(2000, Math.floor(shopping * 40 / 1100));
+  const cost = plan - points;
+  const month = bill - cost;
+  const yen = v => Math.round(v).toLocaleString("ja-JP") + "円";
+  const verdict = month > 0 ? `ポイント分を含めると、年間で約<strong>${yen(month * 12)}</strong>得になります`
+    : month < 0 ? `ポイント分を含めても、年間で約<strong>${yen(-month * 12)}</strong>高くなります。今のままのほうが得です` : "ポイント分を含めて、今と同じ金額です";
+  result.innerHTML = `${verdict}<br>毎月の請求額: ${yen(bill)} → ${yen(plan)}<br>増えるポイント: ${points.toLocaleString("ja-JP")}ポイント/月${points === 2000 ? "（上限）" : ""}<br>ポイントを引いた料金: ${yen(cost)}/月<br><small>ポイントは期間限定です。請求額が自動で下がるわけではありません。</small>`;
+}
+ids.forEach(id => document.getElementById(id).addEventListener("input", update));
+</script>
