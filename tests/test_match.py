@@ -307,6 +307,12 @@ b.LIVE, b.api_search = saved
 if order != ["送料込みの店", "高い送料別", "送料別の安い店", "送料別の店2"]:
     bad.append(("送料別の並べ方", order))
 
+# 「一緒に買うなら」の組み合わせに、無いページや自分自身が入っていないか
+names = {n for _, _, _, entries in b.SECTIONS for n, _ in entries}
+for name, others in b.TOGETHER.items():
+    if name not in names or name in others or len(set(others)) != 4 or not set(others) <= names:
+        bad.append(("一緒に買うならの組み合わせ", name, others))
+
 print("cases", len(cases), "/ fail", len(bad), "/ 例が足りない既存の区分", lack_total)
 for row in bad:
     print("  FAIL", row)

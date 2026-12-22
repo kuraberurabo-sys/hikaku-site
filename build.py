@@ -62,6 +62,24 @@ PAGES = []
 STATUS = []
 TILES = {}  # トップと分野ページに並べる品目。{ページのパス: tile() の引数}
 
+# 一覧のすぐ下に出す「一緒に買うなら」の品目。左のページに、右の品目を並べる。無いページは同じ分野の先頭4つになる
+TOGETHER = {
+    "protein": ["water", "tansan", "rice", "dishtab"], "rice": ["water", "tansan", "protein", "dishtab"],
+    "water": ["tansan", "rice", "kandenchi", "paper"], "tansan": ["water", "rice", "protein", "paper"],
+    "paper": ["tissue", "dishtab", "wipes", "water"], "tissue": ["paper", "wipes", "dishtab", "kairo"],
+    "diaper": ["wipes", "tissue", "paper", "water"], "wipes": ["diaper", "tissue", "paper", "water"],
+    "petfood": ["paper", "tissue", "water", "rice"], "dishtab": ["paper", "tissue", "rice", "tansan"],
+    "kandenchi": ["kairo", "battery", "water", "sdcard"], "kairo": ["kandenchi", "water", "tissue", "battery"],
+    "copypaper": ["regiroll", "opptape", "danboru", "usbmemory"], "regiroll": ["copypaper", "opptape", "danboru", "kandenchi"],
+    "danboru": ["opptape", "stretchfilm", "copypaper", "regiroll"], "opptape": ["danboru", "stretchfilm", "copypaper", "regiroll"],
+    "stretchfilm": ["danboru", "opptape", "copypaper", "regiroll"],
+    "gpu": ["cpu", "psu", "memory", "monitor"], "cpu": ["gpu", "memory", "ssd", "psu"], "ssd": ["memory", "hdd", "cpu", "usbmemory"],
+    "memory": ["cpu", "ssd", "gpu", "psu"], "hdd": ["ssd", "usbmemory", "psu", "sdcard"], "psu": ["gpu", "cpu", "memory", "ssd"],
+    "monitor": ["gpu", "cpu", "ssd", "memory"],
+    "sdcard": ["usbmemory", "battery", "ssd", "kandenchi"], "usbmemory": ["sdcard", "ssd", "hdd", "battery"],
+    "battery": ["sdcard", "kandenchi", "usbmemory", "lifepo4"], "lifepo4": ["battery", "kandenchi", "sdcard", "water"],
+}
+
 # 品名検索で、ページの題名や区分名に出てこない呼び方を拾うための言葉
 SEARCH_WORDS = {
     "protein": "ぷろていん WPC SAVAS", "rice": "こめ 米 白米", "water": "みず ミネラルウォーター 天然水", "paper": "といれっとぺーぱー トイペ",
@@ -583,10 +601,35 @@ def missing_note(missing, label):
     return f'<p class="note">現在、条件に合う出品が見つからなかった{label}: ' + esc("、".join(missing)) + "</p>"
 
 
-def related_links(data):
-    """data["related"] は [ページからの相対パス, 表示名] のリスト。"""
-    links = "".join(f'<li><a href="{esc(href)}">{esc(label)}</a></li>' for href, label in data.get("related", []))
+def related_links(path, data):
+    """data["related"] は [ページからの相対パス, 表示名] のリスト。「一緒に買うなら」に出ている品目は省く。"""
+    shown = together_names(path)
+    links = "".join(f'<li><a href="{esc(href)}">{esc(label)}</a></li>' for href, label in data.get("related", [])
+                    if href.rstrip("/").split("/")[-1] not in shown)
     return f"<h2>関連ページ</h2><ul>{links}</ul>" if links else ""
+
+
+def together_names(path):
+    """path（例: pc/gpu/、pc/gpu/radeon-rx-7600/）のページに出す品目のデータファイル名。"""
+    section, name = path.split("/")[:2]
+    same = next([n for n, _ in entries if n != name][:4] for s, _, _, entries in SECTIONS if s == section + "/")
+    return TOGETHER.get(name, same)
+
+
+def together_mark(path):
+    """「一緒に買うなら」の置き場所。ほかのページの最安が要るので、全ページができてから fill_together で埋める。"""
+    return f"<!--together {path}-->"
+
+
+def fill_together():
+    paths = {path.split("/")[1]: path for path in TILES}
+    for path in PAGES:
+        file = DIST / path / "index.html"
+        text = file.read_text(encoding="utf-8")
+        mark = together_mark(path)
+        if mark in text:
+            block = "<h2>一緒に買うなら</h2>" + tiles([paths[n] for n in together_names(path)], "../" * path.count("/"))
+            file.write_text(text.replace(mark, block), encoding="utf-8")
 
 
 def cards(items):
@@ -653,6 +696,7 @@ def build_value(path, data, section):
         set_tile(path, data, "コスパ1位", f'{offers[0]["effective"]:,}', offers[0])
     else:
         set_tile(path, data)
+    body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     body += f'<p class="note">{esc(data["score_note"])}</p>'
@@ -661,7 +705,7 @@ def build_value(path, data, section):
            [{"name": s["name"], "shop": o[0]["shop"], "price": o[0]["effective"], "metric": round(v)} for v, s, o in rows[:3]],
            [v for v, _, _ in rows])
     faq_html, faq_data = faq(pairs)
-    body += faq_html + related_links(data)
+    body += faq_html + related_links(path, data)
     page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
          heading=f'{esc(split_title(data["title"])[0])}<br>コスパの良い順')
 
@@ -677,6 +721,7 @@ def build_model_page(path, data, spec, offers, value, rank, total, neighbors, pa
     entries = price_entries(offers)
     bar, script = filter_bar([], entries)
     body = bar + listing(entries, "実質価格") + script
+    body += together_mark(path)
     body += (f'<h2>この順位の見方</h2><p class="lead">{esc(spec["name"])}の、楽天市場で在庫のある新品の出品を、ポイント還元を引いた実質価格が安い順に並べています。'
              f'最安は{esc(best["shop"])}の{yen(best["effective"])}（実質）です。</p>')
     body += (f'<h2>コスパ</h2><p>{esc(data["score_label"])}は{spec["score"]:,}で、実質価格1万円あたりのスコアは{value:,.0f}です。'
@@ -739,6 +784,7 @@ def build_unit(path, data, section):
         set_tile(path, data, data["per_label"], number(unit_price, decimals), offer)
     else:
         set_tile(path, data)
+    body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     if data.get("note"):
@@ -749,7 +795,7 @@ def build_unit(path, data, section):
              "amount": o["amount"], "metric": round(u, 2)} for u, s, o in rows[:3]],
            [u for u, _, _ in rows])
     faq_html, faq_data = faq(pairs)
-    body += faq_html + related_links(data)
+    body += faq_html + related_links(path, data)
     page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
          heading=f'{esc(name + ("" if len(data["products"]) > 1 else suffix))}<br>{esc(data["per_label"])}の安い順')
 
@@ -773,6 +819,7 @@ def build_cheapest(path, data, section):
         set_tile(path, data, "最安", f'{cheapest["effective"]:,}', cheapest)
     else:
         set_tile(path, data)
+    body += together_mark(path)
     body += f'<h2>この順位の見方</h2><p class="lead">{esc(data["lead"])}</p>'
     body += price_note()
     if data.get("note"):
@@ -780,7 +827,7 @@ def build_cheapest(path, data, section):
     body += missing_note(missing, "区分")
     record(path, data["title"], count, missing, [], [])
     faq_html, faq_data = faq(UPDATE_FAQ)
-    body += faq_html + related_links(data)
+    body += faq_html + related_links(path, data)
     page(path, data["title"], data["description"], body, uses_api=True, parents=[section], dated=True, extra_ld=[faq_data],
          heading=esc(data["title"]).replace("の", "の<br>", 1))
 
@@ -950,6 +997,8 @@ def main():
     hero = ('<p class="lead">楽天市場の価格を、同じ量あたりにそろえて毎日比べています。</p>'
             '<input id="find" class="find" type="search" placeholder="品名でさがす（米、おむつ、SSD）" aria-label="品名でさがす" autocomplete="off">'
             '<p class="none" hidden>見つかりませんでした。短い言葉か、別の呼び方でためしてください。</p><div id="items"></div>')
+    fill_together()
+
     website = {"@context": "https://schema.org", "@type": "WebSite", "name": SITE["name"], "url": SITE["base_url"], "description": SITE["description"]}
     page("", SITE["tagline"], SITE["description"], hero + home + SEARCH_JS, uses_api=True, extra_ld=[website], heading="同じ量なら、どれがいちばん安い？")
 
